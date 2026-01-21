@@ -1,0 +1,234 @@
+@import url('https://fonts.googleapis.com/css2?family=Orbitron:wght@400;700&display=swap');
+
+body {
+  background: radial-gradient(circle, #000428, #004e92);
+  color: goldenrod;
+  font-family: 'Orbitron', sans-serif;
+}
+
+.neon-text {
+  text-shadow: 0 0 5px #001F3F, 0 0 10px #001F3F, 0 0 20px #001F3F, 0 0 40px #001F3F;
+  .animate-glow {
+    animation: glow 1s infinite alternate;
+  }
+}
+
+.neon-border {
+  border: 2px solid #001F3F;
+  box-shadow: 0 0 5px #001F3F, 0 0 10px #001F3F, 0 0 20px #001F3F, 0 0 40px #001F3F;
+  .animate-glow {
+    animation: glow 1s infinite alternate;
+  }
+}
+
+.neon-glow {
+  box-shadow: 0 0 5px #001F3F, 0 0 10px #001F3F, 0 0 20px #001F3F, 0 0 40px #001F3F;
+  .animate-glow {
+    animation: glow 1s infinite alternate;
+  }
+}
+
+.stars {
+  position: fixed;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
+  background: transparent;
+  z-index: -1;
+}
+
+.star {
+  position: absolute;
+  width: 2px;
+  height: 2px;
+  background: white;
+  border-radius: 50%;
+  animation: twinkle 2s infinite;
+}
+
+/* Falling Stars */
+.falling-star {
+    position: absolute;
+    width: 2px;
+    height: 10px;
+    background-color: white;
+    opacity: 0.8;
+    transform: rotate(-30deg);
+    animation: fall linear infinite;
+  }
+  
+  /* Comets */
+  .comet {
+    position: absolute;
+    width: 45px;
+    height: 9px;
+    background: linear-gradient(to right, white, transparent);
+    border-radius: 50%;
+    opacity: 0.8;
+    animation: comet linear infinite;
+  }
+  
+
+@keyframes twinkle {
+  0%, 100% {
+    opacity: 0;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+
+@keyframes fall {
+    0% {
+      transform: translateY(0) translateX(0);
+      opacity: 1;
+    }
+    100% {
+      transform: translateY(300px) translateX(-50px);
+      opacity: 0;
+    }
+  }
+  
+  @keyframes comet {
+    0% {
+      transform: translateX(0) translateY(0);
+      opacity: 1;
+    }
+    100% {
+      transform: translateX(-400px) translateY(100px);
+      opacity: 0;
+    }
+  }
+
+  /* Falling Star Animation */
+@keyframes fall {
+    0% {
+      transform: translateY(0) translateX(0);
+      opacity: 1;
+    }
+    100% {
+      transform: translateY(200px) translateX(-30px);
+      opacity: 0;
+    }
+  }
+  
+  /* Comet Animation */
+  @keyframes comet {
+    0% {
+      transform: translateX(0) translateY(0);
+      opacity: 1;
+    }
+    100% {
+      transform: translateX(-400px) translateY(100px);
+      opacity: 0;
+    }
+  }
+  
+  .animate-twinkle {
+    animation: twinkle 2s infinite alternate ease-in-out;
+  }
+  
+  .animate-fall {
+    animation: fall linear infinite;
+  }
+  
+  .animate-comet {
+    animation: comet linear infinite;
+  }
+
+  .stars-container {
+  position: fixed;
+  inset: 0;
+  z-index: 1;
+  background: transparent;
+  overflow: hidden;
+}
+
+.page-video {
+  position: relative;
+  min-height: 100vh;
+  overflow: hidden;
+}
+
+.bg-video {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  z-index: -1;
+}
+
+/* Add this to your global CSS file */
+@keyframes twinkle {
+  0% { opacity: 0.2; }
+  100% { opacity: 1; }
+}
+
+/* Optional: Add a class for twinkle if needed elsewhere */
+.twinkle {
+  animation: twinkle 3s infinite alternate;
+}
+
+/* Add to your CSS file */
+@keyframes pulse {
+  0% { opacity: 0.8; }
+  50% { opacity: 1; }
+  100% { opacity: 0.8; }
+}
+
+.glow-btn {
+  background: transparent;
+  border: 1px solid var(--glow);
+  box-shadow: 0 0 10px var(--glow);
+  transition: all 0.3s ease;
+}
+
+.glow-btn:hover {
+  background: transparent;
+  box-shadow:
+    0 0 20px var(--glow),
+    0 0 30px var(--glow);
+}
+
+.glow-pulse {
+  animation: glowPulse 2s infinite alternate;
+}
+
+@keyframes glowPulse {
+  from {
+    box-shadow: 0 0 6px var(--glow);
+  }
+  to {
+    box-shadow:
+      0 0 14px var(--glow),
+      0 0 22px var(--glow);
+  }
+}
+
+.chart-export-bg {
+  background: linear-gradient(
+    135deg,
+    rgba(15, 23, 42, 0.95),
+    rgba(30, 41, 59, 0.95)
+  );
+  padding: 20px;
+  border-radius: 16px;
+  box-shadow:
+    0 0 0 1px rgba(148, 163, 184, 0.15),
+    0 20px 40px rgba(0, 0, 0, 0.6);
+}
+/* Make highlighted element float above the overlay */
+body.driver-tutorial-active .driver-highlighted-element {
+  position: relative !important;
+  z-index: 2147483647 !important; /* max safe z-index */
+}
+body.driver-tutorial-active .driver-highlighted-element::before {
+  content: '';
+  position: absolute;
+  inset: -6px;
+  background: rgba(15, 23, 42, 0.98); /* slate-900 */
+  border-radius: 16px;
+  z-index: -1;
+}

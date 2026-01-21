@@ -1,0 +1,142 @@
+/* Game-style theme for Driver.js - FIXED BLACK BACKGROUND */
+.driver-popover-game {
+  background: linear-gradient(145deg, #1E1B4B 0%, #312E81 100%) !important;
+  border: 2px solid #6366F1 !important;
+  border-radius: 16px !important;
+  color: white !important;
+  font-family: system-ui, -apple-system, sans-serif !important;
+  max-width: 400px !important;
+  z-index: 1000000 !important;
+}
+
+.driver-popover-title {
+  color: #A5B4FC !important;
+  font-size: 1.2rem !important;
+  font-weight: bold !important;
+  margin-bottom: 10px !important;
+  border-bottom: 1px solid #4F46E5 !important;
+  padding-bottom: 8px !important;
+}
+
+.driver-popover-description {
+  color: #E0E7FF !important;
+  line-height: 1.6 !important;
+  font-size: 1rem !important;
+  margin-bottom: 15px !important;
+}
+
+.driver-popover-footer {
+  margin-top: 15px !important;
+  display: flex !important;
+  justify-content: space-between !important;
+  align-items: center !important;
+}
+
+.driver-popover-progress-text {
+  color: #A5B4FC !important;
+  font-weight: bold !important;
+  font-size: 0.9rem !important;
+}
+
+.driver-popover-prev-btn,
+.driver-popover-next-btn {
+  background: linear-gradient(135deg, #6366F1 0%, #4F46E5 100%) !important;
+  color: white !important;
+  border-radius: 8px !important;
+  padding: 8px 16px !important;
+  font-weight: bold !important;
+  border: none !important;
+  cursor: pointer !important;
+  transition: all 0.3s !important;
+}
+
+.driver-popover-prev-btn:hover,
+.driver-popover-next-btn:hover {
+  background: linear-gradient(135deg, #4F46E5 0%, #4338CA 100%) !important;
+  transform: translateY(-2px) !important;
+  box-shadow: 0 5px 15px rgba(79, 70, 229, 0.3) !important;
+}
+
+.driver-popover-close-btn {
+  color: #A5B4FC !important;
+  font-size: 1.2rem !important;
+  cursor: pointer !important;
+}
+
+.driver-popover-arrow {
+  border-color: #6366F1 !important;
+}
+
+.driver-popover-arrow-side-top {
+  border-bottom-color: #6366F1 !important;
+}
+
+.driver-popover-arrow-side-right {
+  border-left-color: #6366F1 !important;
+}
+
+.driver-popover-arrow-side-bottom {
+  border-top-color: #6366F1 !important;
+}
+
+.driver-popover-arrow-side-left {
+  border-right-color: #6366F1 !important;
+}
+
+/* CRITICAL FIX: Highlighted element */
+.driver-highlighted-element {
+  border: 3px solid #4F46E5 !important;
+  border-radius: 12px !important;
+  box-shadow: 0 0 30px rgba(79, 70, 229, 0.5) !important;
+  animation: pulse 2s infinite !important;
+  position: relative !important;
+  z-index: 100001 !important;
+  background: inherit !important;
+}
+
+@keyframes pulse {
+  0%, 100% { box-shadow: 0 0 30px rgba(79, 70, 229, 0.5); }
+  50% { box-shadow: 0 0 50px rgba(79, 70, 229, 0.8); }
+}
+
+/* CRITICAL FIX: Overlay - NO BLACK BACKGROUND */
+.driver-overlay {
+  background: transparent !important;
+  background-color: transparent !important;
+  backdrop-filter: blur(8px) !important;
+  -webkit-backdrop-filter: blur(8px) !important;
+}
+
+/* CRITICAL: Hide the black background div that Driver.js creates */
+.driver-overlay > div.driver-overlay-background {
+  display: none !important;
+}
+
+/* Make highlighted elements stand out */
+.driver-overlay .driver-highlighted-element {
+  filter: none !important;
+  opacity: 1 !important;
+  z-index: 100001 !important;
+}
+
+/* Blur everything except highlighted elements and tutorial popup */
+.driver-overlay:not(.driver-highlighted-element):not(.driver-popover-game) {
+  filter: blur(6px) brightness(0.8) !important;
+  opacity: 0.7 !important;
+}
+
+/* Astronaut icon in title */
+.driver-popover-title::before {
+  content: '👨‍🚀 ';
+  margin-right: 8px;
+}
+
+/* Success step */
+.driver-popover-game[data-step="7"] .driver-popover-title::before {
+  content: '🎉 ';
+}
+
+/* Rocket for live mode step */
+.driver-popover-game[data-step="3"] .driver-popover-title::before {
+  content: '🚀 ';
+}

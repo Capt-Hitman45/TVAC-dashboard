@@ -1,0 +1,189 @@
+import React from 'react';
+import {
+  AreaChart, Area, XAxis, YAxis, CartesianGrid,
+  Tooltip, Legend, ResponsiveContainer, ReferenceLine
+} from 'recharts';
+
+// Define colors locally since we can't import from ChartUtils
+const colors = {
+  charts: {
+    grid: '#374151',
+    axis: '#9CA3AF',
+    threshold: {
+      min: '#EF4444',
+      max: '#EF4444'
+    }
+  },
+  plots: {
+    primary: '#22D3EE',
+    accent: '#9CA3AF'
+  },
+  headings: {
+    main: '#F3F4F6',
+    sub: '#9CA3AF'
+  }
+};
+
+const CompareChartPreview = ({ group, sorted = [], thresholds }) => {
+  // Check if we have actual DL data
+  const hasDLData = sorted && sorted.some(d => d[`${group.id}_dl`] != null);
+  
+  if (!hasDLData || !sorted || sorted.length === 0) {
+    return (
+      <div style={{ 
+        width: '800px', 
+        height: '450px', 
+        background: '#1a1a2e',
+        display: 'flex',
+        flexDirection: 'column',
+        justifyContent: 'center',
+        alignItems: 'center',
+        padding: '20px'
+      }}>
+        <h4 style={{ 
+          fontSize: '18px', 
+          color: '#8B5CF6',
+          marginBottom: '10px'
+        }}>
+          DL Comparison Chart
+        </h4>
+        <p style={{ color: '#9CA3AF', textAlign: 'center' }}>
+          {!sorted || sorted.length === 0 ? 'No data available' : 'No DL data available for comparison'}
+        </p>
+      </div>
+    );
+  }
+
+  // Filter data that has DL values
+  const dlData = sorted.filter(d => d[`${group.id}_dl`] != null);
+
+  return (
+    <div 
+      style={{ 
+        width: '800px', 
+        height: '450px', 
+        background: '#1a1a2e',
+        padding: '20px'
+      }}
+    >
+      <h4 style={{ 
+        fontSize: '18px', 
+        color: '#8B5CF6',
+        marginBottom: '20px'
+      }}>
+        DL Comparison Chart - {group.name}
+      </h4>
+      
+      <div style={{ height: 'calc(100% - 50px)' }}>
+        <ResponsiveContainer width="100%" height="100%">
+          <AreaChart
+            data={dlData}
+            margin={{ top: 10, right: 30, left: 0, bottom: 30 }}
+          >
+            <CartesianGrid stroke={colors.charts.grid} strokeDasharray="3 3" opacity={0.3} />
+            <XAxis
+              dataKey="time"
+              stroke={colors.charts.axis}
+              angle={-45}
+              textAnchor="end"
+              height={50}
+              tick={{ fontSize: 10, fill: colors.headings.sub }}
+              interval="preserveStartEnd"
+            />
+            <YAxis
+              stroke={colors.charts.axis}
+              tickFormatter={(value) => value.toFixed(2)}
+              label={{
+                value: 'Temperature (°C)',
+                angle: -90,
+                position: 'insideLeft',
+                style: { fill: colors.charts.axis, fontSize: 12, fontWeight: 'bold' }
+              }}
+            />
+            <Tooltip
+              contentStyle={{
+                background: 'rgba(17, 24, 39, 0.95)',
+                border: '2px solid #8B5CF6',
+                borderRadius: '8px',
+                fontSize: '12px',
+                color: colors.headings.main,
+                backdropFilter: 'blur(10px)',
+                padding: '8px'
+              }}
+              formatter={(value, name) => [
+                `${value?.toFixed(2)}°C`,
+                name === group.id ? 'Regular Temperature' : 'DL Temperature'
+              ]}
+            />
+            <Legend 
+              wrapperStyle={{
+                fontSize: '11px',
+                paddingTop: '10px',
+                color: colors.plots.accent,
+                background: 'rgba(0,0,0,0.3)',
+                borderRadius: '8px',
+                padding: '8px'
+              }}
+              formatter={(value) => {
+                if (value === group.id) return 'Regular Temperature';
+                if (value === `${group.id}_dl`) return 'DL Temperature';
+                return value;
+              }}
+            />
+            
+            {/* Reference lines if thresholds exist */}
+            {thresholds?.min && (
+              <ReferenceLine 
+                y={thresholds.min} 
+                stroke={colors.charts.threshold.min} 
+                strokeDasharray="5 5" 
+                label={{ 
+                  value: `Min: ${thresholds.min?.toFixed(2)}`, 
+                  position: 'insideTopLeft',
+                  fill: colors.charts.threshold.min,
+                  fontSize: 9
+                }} 
+              />
+            )}
+            {thresholds?.max && (
+              <ReferenceLine 
+                y={thresholds.max} 
+                stroke={colors.charts.threshold.max} 
+                strokeDasharray="5 5" 
+                label={{ 
+                  value: `Max: ${thresholds.max?.toFixed(2)}`, 
+                  position: 'insideTopRight',
+                  fill: colors.charts.threshold.max,
+                  fontSize: 9
+                }} 
+              />
+            )}
+            
+            <Area
+              type="monotone"
+              dataKey={group.id}
+              stroke={colors.plots.primary}
+              fill={`${colors.plots.primary}30`}
+              strokeWidth={2}
+              name="Regular Temperature"
+              isAnimationActive={false}
+              dot={false}
+            />
+            <Area
+              type="monotone"
+              dataKey={`${group.id}_dl`}
+              stroke="#8B5CF6"
+              fill="#8B5CF630"
+              strokeWidth={2}
+              name="DL Temperature"
+              isAnimationActive={false}
+              dot={false}
+            />
+          </AreaChart>
+        </ResponsiveContainer>
+      </div>
+    </div>
+  );
+};
+
+export default CompareChartPreview;

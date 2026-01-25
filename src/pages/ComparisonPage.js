@@ -7,6 +7,8 @@ import {
 } from 'recharts';
 import StarsSpaceBG from '../ui/StarsSpaceBG';
 
+import API_BASE from '../config/api';
+
 const ComparisonPage = () => {
   const navigate = useNavigate();
   
@@ -107,7 +109,7 @@ const ComparisonPage = () => {
       const fetchPromises = selectedCharts.map(async (chart, index) => {
         try {
           const response = await fetch(
-            `http://localhost:4000/api/telemetry?dbName=${chart.db}&collection=${chart.collection}&limit=500`
+            `${API_BASE}/api/telemetry?dbName=${chart.db}&collection=${chart.collection}&limit=500`
           );
           if (!response.ok) throw new Error(`Failed to fetch ${chart.name}`);
           

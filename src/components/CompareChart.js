@@ -84,6 +84,7 @@ const CompareChart = ({
         </div>
         <div className="flex flex-wrap gap-3 items-center">
           <button
+          data-no-export
   onClick={exitCompareMode}
   className="px-3 py-1.5 md:px-4 md:py-2 text-sm md:text-base 
              bg-purple-700/50 backdrop-blur-md text-white font-semibold 
@@ -95,6 +96,7 @@ const CompareChart = ({
   ← Back to Normal
 </button>
           <button
+          data-no-export
   onClick={() => downloadChart(`compare-${group.id}`)}
   className="px-3 py-1.5 md:px-4 md:py-2 text-sm md:text-base 
              bg-purple-700/50 backdrop-blur-md text-white font-semibold 

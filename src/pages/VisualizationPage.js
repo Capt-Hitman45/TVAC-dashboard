@@ -10,6 +10,8 @@ import ChartRenderer from './ChartRender';
 import { useDataProcessor } from '../components/DataProcessor';
 import { createSSEConnection, getStorageKey, colors } from '../components/ChartUtils';
 
+import API_BASE from '../config/api';
+
 const VisualizationPage = () => {
   const navigate = useNavigate();
   
@@ -120,7 +122,7 @@ const VisualizationPage = () => {
   // Fetch databases
   const fetchDatabases = useCallback(async () => {
     try {
-      const res = await fetch("http://localhost:4000/api/databases");
+      const res = await fetch(`${API_BASE}/api/databases`);
       const data = await res.json();
       if (data.success) {
         setDatabases(data.databases || []);
@@ -136,9 +138,7 @@ const VisualizationPage = () => {
   // Fetch collections
   const fetchCollections = useCallback(async (dbName) => {
     try {
-      const res = await fetch(
-        `http://localhost:4000/api/collections?dbName=${encodeURIComponent(dbName)}`
-      );
+      const res = await fetch(`${API_BASE}/api/collections?dbName=${encodeURIComponent(dbName)}`);
       const data = await res.json();
       if (data.success) {
         setCollections(data.collections || []);
@@ -161,8 +161,8 @@ const VisualizationPage = () => {
     setLoading(true);
     try {
       const [telemetryRes, paramsRes] = await Promise.all([
-        fetch(`http://localhost:4000/api/telemetry?dbName=${selectedDb}&collection=${selectedCollection}&limit=1000`),
-        fetch(`http://localhost:4000/api/parameters?dbName=${selectedDb}&collection=${selectedCollection}`)
+        fetch(`${API_BASE}/api/telemetry?dbName=${selectedDb}&collection=${selectedCollection}&limit=1000`),
+        fetch(`${API_BASE}/api/parameters?dbName=${selectedDb}&collection=${selectedCollection}`)
       ]);
       
       if (!telemetryRes.ok) throw new Error('Failed to load telemetry');
@@ -320,7 +320,7 @@ const VisualizationPage = () => {
     
     console.log(`🔄 Starting COMBINED SSE for ${db}`);
     const eventSource = createSSEConnection(
-      `http://localhost:4000/api/telemetry/live-all?dbName=${db}`
+      `${API_BASE}/api/telemetry/live-all?dbName=${db}`
     );
     sseConnections.current[combinedKey] = eventSource;
     setConnectionStatus('connecting');

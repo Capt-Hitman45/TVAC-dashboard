@@ -232,3 +232,27 @@ body.driver-tutorial-active .driver-highlighted-element::before {
   border-radius: 16px;
   z-index: -1;
 }
+
+/* Add to your global CSS file */
+[data-report-only="true"] {
+  height: auto !important;
+  min-height: unset !important;
+  max-height: unset !important;
+}
+
+[data-report-only="true"] .recharts-wrapper {
+  height: 400px !important;
+}
+
+[data-report-only="true"] .recharts-surface {
+  height: 380px !important;
+}
+
+/* For Compare Chart in export mode */
+[data-chart-type="dl-hidden"][data-report-only="true"] .recharts-wrapper {
+  height: 500px !important;
+}
+
+[data-chart-type="dl-hidden"][data-report-only="true"] .recharts-surface {
+  height: 480px !important;
+}

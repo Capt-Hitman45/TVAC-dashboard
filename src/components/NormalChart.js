@@ -276,6 +276,7 @@ const ChartContent = ({
           {/* Compare Mode Toggle */}
           {group.hasDL && (
             <button
+            data-no-export
               onClick={enterCompareMode}
               className="px-3 py-1.5 md:px-4 md:py-2 text-sm md:text-base 
                        bg-cyan-700/50 backdrop-blur-md text-white font-semibold 
@@ -297,6 +298,7 @@ const ChartContent = ({
           )}
 
           <button
+            data-no-export
             onClick={setFullScreenChart}
             className="px-3 py-1.5 md:px-4 md:py-2 text-sm md:text-base 
                      bg-cyan-700/50 backdrop-blur-md text-white font-semibold 
@@ -309,6 +311,7 @@ const ChartContent = ({
           </button>
 
           <button
+            data-no-export
           data-tutorial="report-btn"
   disabled={!isChartReady}
   title={!isChartReady ? "Chart still loading..." : "Generate PDF report"}
@@ -356,6 +359,7 @@ const ChartContent = ({
 </button>
 
           <button
+            data-no-export
             onClick={downloadChart}
             className="px-3 py-1.5 md:px-4 md:py-2 text-sm md:text-base 
                      bg-cyan-700/50 backdrop-blur-md text-white font-semibold 
@@ -368,6 +372,7 @@ const ChartContent = ({
           </button>
 
           <button
+            data-no-export
             onClick={closeChart}
             className="px-3 py-1.5 md:px-4 md:py-2 text-sm md:text-base 
                      bg-red-700/40 backdrop-blur-md text-white font-semibold 
@@ -383,10 +388,16 @@ const ChartContent = ({
         </div>
       </div>
 
-      <div style={{
-        height: isFullscreen ? 'calc(100vh - 180px)' : '500px',
-        width: '100%'
-      }}>
+      <div
+  ref={compareRef}              // 🔥 MOVE REF HERE
+  data-chart-export-root        // 🔥 ADD THIS
+  style={{
+    height: isFullscreen ? 'calc(100vh - 180px)' : '500px',
+    width: '100%',
+    paddingBottom: 0,
+    marginBottom: 0
+  }}
+>
         <ResponsiveContainer width="100%" height="100%">
           {isStatusGroup ? (
             <StatusChart sorted={sorted} group={group} isFullscreen={isFullscreen} />

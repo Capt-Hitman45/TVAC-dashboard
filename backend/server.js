@@ -8,45 +8,94 @@ const cors = require('cors');
 const app = express();
 const server = http.createServer(app);
 
+app.use(express.json({ limit: '100mb' })); // Increase from default 100kb to 50MB
+app.use(express.urlencoded({ extended: true, limit: '100mb', extended: true  }));
+
+const isAllowedOrigin = (origin) => {
+  if (!origin) return true; // allow same-origin / curl / server-side
+
+  try {
+    const url = new URL(origin);
+    const host = url.hostname;
+
+    // localhost
+    if (host === 'localhost') return true;
+
+    // 127.x.x.x
+    if (/^127\.\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(host)) return true;
+
+    return false;
+  } catch {
+    return false;
+  }
+};
+
 
 // ======================
 // CORS Configuration - UPDATED
 // ======================
 app.use(cors({
-  origin: ['http://localhost:3000', 'http://127.0.0.1:3000'],
+  origin: (origin, callback) => {
+    if (isAllowedOrigin(origin)) {
+      callback(null, origin); // 🔥 echo exact origin
+    } else {
+      callback(new Error("CORS blocked"));
+    }
+  },
   credentials: true,
   methods: ['GET', 'POST', 'OPTIONS', 'PUT', 'DELETE'],
   allowedHeaders: ['Content-Type', 'Authorization', 'Cache-Control', 'Last-Event-ID'],
   exposedHeaders: ['Content-Type', 'Cache-Control', 'Content-Length']
 }));
-app.use(express.json({ limit: '50mb' })); // Increase from default 100kb to 50MB
-app.use(express.urlencoded({ extended: true, limit: '50mb' }));
+
 
 // ======================
 // MongoDB Connection
 // ======================
-const MONGO_URI = 'mongodb://localhost:27017';
+
+
+const MONGO_CANDIDATES = [
+  process.env.MONGO_URI,
+  "mongodb://mongodb:27017",                 // docker-compose mongo
+  "mongodb://host.docker.internal:27017",    // host mongo (mac/win/linux)
+].filter(Boolean);
+
 let mongoClient = null;
 let isMongoConnected = false;
-const connectMongoDB = async () => {
-  try {
-    mongoClient = new MongoClient(MONGO_URI, {
-      maxPoolSize: 50,
-      minPoolSize: 5,
-      maxIdleTimeMS: 10000,
-      serverSelectionTimeoutMS: 5000,
-      connectTimeoutMS: 10000
-    });
-    await mongoClient.connect();
-    await mongoClient.db().admin().ping();
-    isMongoConnected = true;
-    console.log('✅ MongoDB connected successfully');
-  } catch (error) {
-    console.error('❌ MongoDB connection failed:', error);
-    isMongoConnected = false;
+let activeMongoUri = null;
+
+async function connectMongoDB() {
+  for (;;) {
+    for (const uri of MONGO_CANDIDATES) {
+      try {
+        console.log("🔌 Trying MongoDB:", uri);
+
+        const client = new MongoClient(uri, {
+          serverSelectionTimeoutMS: 3000,
+        });
+
+        await client.connect();
+
+        mongoClient = client;
+        isMongoConnected = true;
+        activeMongoUri = uri;
+
+        console.log("✅ MongoDB connected:", uri);
+        return;
+      } catch (err) {
+        console.warn("❌ Failed:", uri);
+      }
+    }
+
+    console.log("⏳ No MongoDB reachable, retrying in 3s...");
+    await new Promise(r => setTimeout(r, 3000));
   }
-};
+}
+
 connectMongoDB();
+
+
+
 
 const ensureDir = (dir) => {
   if (!fs.existsSync(dir)) {
@@ -248,17 +297,12 @@ app.post('/api/report/save-pdf', async (req, res) => {
     }
 
     // 🚨 FIX: Use home directory properly
-    const homeDir = os.homedir();
-    console.log('🏠 Home directory:', homeDir);
-    
-    // 🚨 Create base directory in home folder
-    const baseDir = path.join(
-      homeDir,  // This gives /home/username
-      'telemetry-reports',
-      dbName,
-      collection,
-      parameter.replace(/[^a-z0-9]/gi, '_')
-    );
+   const baseDir = path.join(
+  process.env.REPORT_BASE_DIR || '/home/telemetry-reports',
+  dbName,
+  collection,
+  parameter.replace(/[^a-z0-9]/gi, '_')
+);
 
     console.log('📁 Creating directory:', baseDir);
     
@@ -413,15 +457,15 @@ app.get('/api/telemetry/live', async (req, res) => {
   }
   console.log(`📡 SSE Connection established: ${dbName}/${collection} from ${clientIP}`);
   // Set SSE headers with proper CORS
-  res.writeHead(200, {
-    'Content-Type': 'text/event-stream',
-    'Cache-Control': 'no-cache, no-transform',
-    'Connection': 'keep-alive',
-    'Access-Control-Allow-Origin': 'http://localhost:3000',
-    'Access-Control-Allow-Credentials': 'true',
-    'Access-Control-Expose-Headers': 'Content-Type, Cache-Control',
-    'X-Accel-Buffering': 'no'
-  });
+  const origin = req.headers.origin;
+
+res.writeHead(200, {
+  'Content-Type': 'text/event-stream',
+  'Cache-Control': 'no-cache, no-transform',
+  'Connection': 'keep-alive',
+  'X-Accel-Buffering': 'no'
+});
+
   // Add connection to tracking
   const connectionId = `${dbName}/${collection}/${Date.now()}`;
   clientConnections.add(connectionId);
@@ -568,8 +612,6 @@ app.get('/api/telemetry/live-all', async (req, res) => {
     'Content-Type': 'text/event-stream',
     'Cache-Control': 'no-cache, no-transform',
     'Connection': 'keep-alive',
-    'Access-Control-Allow-Origin': 'http://localhost:3000',
-    'Access-Control-Allow-Credentials': 'true',
     'X-Accel-Buffering': 'no'
   });
   // Send initial connection message
@@ -699,10 +741,15 @@ app.get('/api/telemetry/live-all', async (req, res) => {
 // ======================
 app.get('/api/databases', async (req, res) => {
   try {
-    if (!isMongoConnected) {
-      throw new Error('MongoDB not connected');
-    }
-    const adminDb = mongoClient.db().admin();
+    if (!mongoClient) {
+  return res.status(503).json({
+    success: false,
+    error: 'MongoDB not ready'
+  });
+}
+
+const adminDb = mongoClient.db().admin();
+
     const databases = await adminDb.listDatabases();
     const userDatabases = databases.databases
       .filter(db => !['admin', 'local', 'config'].includes(db.name))
@@ -820,6 +867,7 @@ app.get('/api/health', (req, res) => {
     service: 'Telemetry API',
     version: '3.1.0',  // 🚨 Bumped version for fixes
     mongoConnected: isMongoConnected,
+    mongoUri: activeMongoUri,
     activeConnections: Array.from(activeConnections.entries()).map(([ip, conns]) => ({
       ip,
       connections: conns.size
@@ -828,7 +876,7 @@ app.get('/api/health', (req, res) => {
       sseSingle: '/api/telemetry/live?dbName=...&collection=...',
       sseCombined: '/api/telemetry/live-all?dbName=...',
       cors: {
-        origin: 'http://localhost:3000',
+        origin: 'true',
         methods: ['GET', 'POST', 'OPTIONS'],
         credentials: true
       }
@@ -839,17 +887,7 @@ app.get('/api/health', (req, res) => {
 // ======================
 // Keep MongoDB Connection Alive
 // ======================
-setInterval(async () => {
-  if (mongoClient) {
-    try {
-      await mongoClient.db().admin().ping();
-      isMongoConnected = true;
-    } catch (error) {
-      console.error('MongoDB ping failed:', error);
-      isMongoConnected = false;
-    }
-  }
-}, 30000);
+
 
 // ======================
 // Start Server
@@ -859,7 +897,7 @@ server.listen(PORT, () => {
   console.log(`🚀 Server running on http://localhost:${PORT}`);
   console.log(`📡 Single SSE Endpoint: http://localhost:${PORT}/api/telemetry/live?dbName=...&collection=...`);
   console.log(`📡 Combined SSE Endpoint: http://localhost:${PORT}/api/telemetry/live-all?dbName=...`);
-  console.log(`📊 MongoDB URI: ${MONGO_URI}`);
-  console.log(`🌐 CORS enabled for: http://localhost:3000`);
+  console.log("📊 MongoDB URI loaded from environment");
+  console.log(`🌐 CORS enabled for: (dynamic origin)`);
   console.log(`⚠️ Connection limit: ${MAX_CONNECTIONS_PER_CLIENT} per client`);
 });

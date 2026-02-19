@@ -5,6 +5,11 @@ import {
 } from 'recharts';
 import { StatusBulb, colors } from './ChartUtils';
 import { generateSingleChartReport } from '../utils/generateSingleChartReport';
+import ReactDOM from 'react-dom/client';
+import html2canvas from 'html2canvas';
+import ButtonTooltip from '../components/ButtonTooltip';
+
+
 
 const NormalChart = ({
   group,
@@ -25,7 +30,7 @@ const NormalChart = ({
   selectedDbName,
   selectedCollection
 }) => {
-   console.log('🔍 NormalChart props:', {
+  console.log('🔍 NormalChart props:', {
     selectedDbName,
     selectedCollection,
     hasDbName: !!selectedDbName,
@@ -275,129 +280,130 @@ const ChartContent = ({
 
           {/* Compare Mode Toggle */}
           {group.hasDL && (
+            <ButtonTooltip text="Compare regular temperature with DL temperature">
+              <button
+                data-no-export
+                onClick={enterCompareMode}
+                className="px-3 py-1.5 md:px-4 md:py-2 text-sm md:text-base 
+                       bg-cyan-700/50 backdrop-blur-md text-white font-semibold 
+                       rounded-lg hover:bg-transparent transition shadow-md 
+                       flex items-center justify-center gap-1.5
+                       neon-glow border border-cyan-400 
+                       shadow-[0_0_10px_cyan] hover:shadow-[0_0_15px_cyan]"
+                style={{
+                  background: compareMode && comparedGroupId === group.id
+                    ? 'rgba(34, 211, 238, 0.6)'
+                    : undefined,
+                  boxShadow: compareMode && comparedGroupId === group.id
+                    ? '0 0 18px #22d3ee'
+                    : undefined
+                }}
+              >
+                {compareMode && comparedGroupId === group.id ? 'Exit Compare' : 'Compare DL'}
+              </button>
+            </ButtonTooltip>
+          )}
+          <ButtonTooltip text="Expand chart to fullscreen view">
             <button
-            data-no-export
-              onClick={enterCompareMode}
+              data-no-export
+              onClick={setFullScreenChart}
               className="px-3 py-1.5 md:px-4 md:py-2 text-sm md:text-base 
                        bg-cyan-700/50 backdrop-blur-md text-white font-semibold 
                        rounded-lg hover:bg-transparent transition shadow-md 
                        flex items-center justify-center gap-1.5
                        neon-glow border border-cyan-400 
                        shadow-[0_0_10px_cyan] hover:shadow-[0_0_15px_cyan]"
-              style={{
-                background: compareMode && comparedGroupId === group.id
-                  ? 'rgba(34, 211, 238, 0.6)'
-                  : undefined,
-                boxShadow: compareMode && comparedGroupId === group.id
-                  ? '0 0 18px #22d3ee'
-                  : undefined
-              }}
             >
-              {compareMode && comparedGroupId === group.id ? 'Exit Compare' : 'Compare DL'}
+              {isFullscreen ? 'Exit Fullscreen' : 'Fullscreen'}
             </button>
-          )}
+          </ButtonTooltip>
 
-          <button
-            data-no-export
-            onClick={setFullScreenChart}
-            className="px-3 py-1.5 md:px-4 md:py-2 text-sm md:text-base 
-                     bg-cyan-700/50 backdrop-blur-md text-white font-semibold 
-                     rounded-lg hover:bg-transparent transition shadow-md 
-                     flex items-center justify-center gap-1.5
-                     neon-glow border border-cyan-400 
-                     shadow-[0_0_10px_cyan] hover:shadow-[0_0_15px_cyan]"
-          >
-            {isFullscreen ? 'Exit Fullscreen' : 'Fullscreen'}
-          </button>
+          <ButtonTooltip text="Generate PDF report including metadata and thresholds">
+            <button
+              data-no-export
+              data-tutorial="report-btn"
+              disabled={!isChartReady}
+              title={!isChartReady ? "Chart still loading..." : "Generate PDF report"}
+              onClick={async () => {
+                if (!chartRef?.current) {
+                  alert("Chart not ready");
+                  return;
+                }
 
-          <button
-            data-no-export
-          data-tutorial="report-btn"
-  disabled={!isChartReady}
-  title={!isChartReady ? "Chart still loading..." : "Generate PDF report"}
-  onClick={async () => {
-    console.log("📊 Generating report with:", {
-      selectedDbName,
-      selectedCollection,
-      groupName: group.name,
-      hasDbName: !!selectedDbName,
-      hasCollection: !!selectedCollection
-    });
+                if (!selectedDbName || !selectedCollection) {
+                  alert("Database or Collection not selected");
+                  return;
+                }
 
-    if (!chartRef?.current) {
-      alert("Chart not ready");
-      return;
-    }
+                await generateSingleChartReport({
+                  group,
+                  sorted,
+                  thresholds,
+                  chartElement: chartRef.current,
+                  dlChartElement: compareRef?.current || null,
+                  isLiveModeActive,
+                  liveStartTime,
+                  dbName: selectedDbName,
+                  collection: selectedCollection
+                });
+              }}
 
-    // 🚨 CRITICAL CHECK: Validate dbName and collection
-    if (!selectedDbName || !selectedCollection) {
-      alert(`❌ Cannot generate report: Database or Collection not selected.\n\nDatabase: ${selectedDbName || 'Not selected'}\nCollection: ${selectedCollection || 'Not selected'}`);
-      return;
-    }
-
-    await generateSingleChartReport({
-      group,
-      sorted,
-      thresholds,
-      chartElement: chartRef.current,
-      dlChartElement: compareRef?.current || null,
-      isLiveModeActive,
-      liveStartTime,
-      dbName: selectedDbName,  // Make sure this is defined
-      collection: selectedCollection  // Make sure this is defined
-    });
-  }}
-  className={`px-3 py-1.5 md:px-4 md:py-2 text-sm md:text-base 
+              className={`px-3 py-1.5 md:px-4 md:py-2 text-sm md:text-base 
     bg-cyan-700/50 backdrop-blur-md text-white font-semibold 
     rounded-lg hover:bg-transparent transition shadow-md 
     flex items-center justify-center gap-1.5
     neon-glow border border-cyan-400 
     shadow-[0_0_10px_cyan] hover:shadow-[0_0_15px_cyan]
     ${!isChartReady ? 'opacity-50 cursor-not-allowed' : ''}`}
->
-  {isChartReady ? 'Generate Report' : 'Chart loading...'} 
-</button>
+            >
+              {isChartReady ? 'Generate Report' : 'Chart loading...'}
+            </button>
+          </ButtonTooltip>
 
-          <button
-            data-no-export
-            onClick={downloadChart}
-            className="px-3 py-1.5 md:px-4 md:py-2 text-sm md:text-base 
-                     bg-cyan-700/50 backdrop-blur-md text-white font-semibold 
-                     rounded-lg hover:bg-transparent transition shadow-md 
-                     flex items-center justify-center gap-1.5
-                     neon-glow border border-cyan-400 
-                     shadow-[0_0_10px_cyan] hover:shadow-[0_0_15px_cyan]"
-          >
-            Download
-          </button>
+          <ButtonTooltip text="Download chart as PNG image">
+            <button
+              data-no-export
+              onClick={downloadChart}
+              className="px-3 py-1.5 md:px-4 md:py-2 text-sm md:text-base 
+                       bg-cyan-700/50 backdrop-blur-md text-white font-semibold 
+                       rounded-lg hover:bg-transparent transition shadow-md 
+                       flex items-center justify-center gap-1.5
+                       neon-glow border border-cyan-400 
+                       shadow-[0_0_10px_cyan] hover:shadow-[0_0_15px_cyan]"
+            >
+              Download
+            </button>
+          </ButtonTooltip>
 
-          <button
-            data-no-export
-            onClick={closeChart}
-            className="px-3 py-1.5 md:px-4 md:py-2 text-sm md:text-base 
+          <ButtonTooltip text="Close this chart">
+            <button
+              data-no-export
+              onClick={closeChart}
+              className="px-3 py-1.5 md:px-4 md:py-2 text-sm md:text-base 
                      bg-red-700/40 backdrop-blur-md text-white font-semibold 
                      rounded-lg hover:bg-transparent transition shadow-md 
                      flex items-center justify-center gap-1.5
                      border border-red-400 
                      shadow-[0_0_10px_red] hover:shadow-[0_0_15px_red]"
-            title="Close this chart"
-          >
-            ❌ Close
-          </button>
+              title="Close this chart"
+            >
+              ❌ Close
+            </button>
+          </ButtonTooltip>
 
         </div>
       </div>
 
       <div
-  ref={compareRef}              // 🔥 MOVE REF HERE
-  data-chart-export-root        // 🔥 ADD THIS
-  style={{
-    height: isFullscreen ? 'calc(100vh - 180px)' : '500px',
-    width: '100%',
-    paddingBottom: 0,
-    marginBottom: 0
-  }}
->
+        ref={compareRef}              // 🔥 MOVE REF HERE
+        data-chart-export-root        // 🔥 ADD THIS
+        style={{
+          height: isFullscreen ? 'calc(100vh - 180px)' : '500px',
+          width: '100%segmentation',
+          paddingBottom: 0,
+          marginBottom: 0
+        }}
+      >
         <ResponsiveContainer width="100%" height="100%">
           {isStatusGroup ? (
             <StatusChart sorted={sorted} group={group} isFullscreen={isFullscreen} />
@@ -505,14 +511,14 @@ const StatusChart = ({ sorted, group, isFullscreen }) => {
         stroke={colors.plots.primary}
         fill={colors.plots.primary + '30'}
         strokeWidth={isFullscreen ? 2.5 : 2}
-        dot={false}
-        activeDot={{
-          r: isFullscreen ? 7 : 6,
-          fill: colors.plots.primary,
-          stroke: '#fff',
-          strokeWidth: 2
-        }}
-        name={param}
+        // dot={false}
+        // activeDot={{
+        //   r: isFullscreen ? 7 : 6,
+        //   fill: colors.plots.primary,
+        //   stroke: '#fff',
+        //   strokeWidth: 2
+        // }}
+        // name={param}
         isAnimationActive={false}
       />
     </AreaChart>
@@ -623,12 +629,12 @@ const PowerChart = ({ sorted, group, thresholds, yAxisRange, isFullscreen }) => 
         stroke={group.color || colors.plots.primary}
         fill={`${group.color || colors.plots.primary}30`}
         strokeWidth={isFullscreen ? 2.5 : 2}
-        dot={{ r: 3, stroke: '#fff', strokeWidth: 1 }}
-        activeDot={{
-          r: isFullscreen ? 7 : 6,
-          stroke: '#fff',
-          strokeWidth: 2
-        }}
+        // dot={{ r: 3, stroke: '#fff', strokeWidth: 1 }}
+        // activeDot={{
+        //   r: isFullscreen ? 7 : 6,
+        //   stroke: '#fff',
+        //   strokeWidth: 2
+        // }}
         connectNulls={true}
         isAnimationActive={false}
         name={group.name}
@@ -781,7 +787,7 @@ const NumericChart = ({ sorted, group, thresholds, minValue, maxValue, isFullscr
             return <circle cx={cx} cy={cy} r={4} fill={colors.charts.threshold.min} />;
           }
 
-          return <circle cx={cx} cy={cy} r={3} fill={colors.plots.primary} />;
+          // return <circle cx={cx} cy={cy} r={3} fill={colors.plots.primary} />;
         }}
       />
     </AreaChart>
@@ -935,7 +941,7 @@ const CompareChartPreview = ({ group, sorted, thresholds }) => {
               type="monotone"
               dataKey={`${group.id}_dl`}
               stroke="#8B5CF6"
-              fill="#8B5CF630"
+              fill="none"
               strokeWidth={2}
               name="DL Temperature"
               isAnimationActive={false}
@@ -947,4 +953,105 @@ const CompareChartPreview = ({ group, sorted, thresholds }) => {
     </div>
   );
 };
+export async function renderChartForExport({
+  group,
+  sorted,
+  thresholds
+}) {
+  return new Promise((resolve) => {
+
+    const container = document.createElement("div");
+    container.style.position = "fixed";
+    container.style.left = "-10000px";
+    container.style.top = "0";
+    container.style.width = "1200px";
+    container.style.height = "600px";
+    container.style.background = "#0f172a";
+    document.body.appendChild(container);
+
+    const root = ReactDOM.createRoot(container);
+    const allValues = sorted
+      .map(d => d[group.id])
+      .filter(v => v != null && !isNaN(v));
+
+    let minValue = 0;
+    let maxValue = 100;
+
+    if (allValues.length > 0) {
+      minValue = Math.min(...allValues);
+      maxValue = Math.max(...allValues);
+
+      const padding = (maxValue - minValue) * 0.1 || 1;
+
+      minValue -= padding;
+      maxValue += padding;
+    }
+
+    root.render(
+      <div style={{
+        width: "100%",
+        height: "100%",
+        display: "flex",
+        flexDirection: "column",
+        padding: "20px",
+        boxSizing: "border-box",
+        background: "#0f172a"
+      }}>
+
+        {/* TITLE */}
+        <div style={{
+          fontSize: "18px",
+          fontWeight: "bold",
+          color: "rgb(255, 140, 66)",
+          marginBottom: "12px"
+        }}>
+          {group.name}
+        </div>
+
+        {/* TIME WINDOW INFO (for zoomed pages) */}
+        <div style={{
+          fontSize: "13px",
+          color: "#9CA3AF",
+          marginBottom: "15px"
+        }}>
+          Auto-scaled detailed view
+        </div>
+
+        {/* CHART */}
+        <div style={{ flex: 1 }}>
+          <ResponsiveContainer width="100%" height="100%">
+            <NumericChart
+              sorted={sorted}
+              group={group}
+              thresholds={thresholds}
+              minValue={Math.min(...sorted.map(d => d[group.id]).filter(v => v != null))}
+              maxValue={Math.max(...sorted.map(d => d[group.id]).filter(v => v != null))}
+              isFullscreen={false}
+            />
+          </ResponsiveContainer>
+        </div>
+
+      </div>
+    );
+
+
+
+    setTimeout(async () => {
+      const canvas = await html2canvas(container, {
+        scale: 1.2,
+        backgroundColor: "#0f172a",
+        onclone: (clonedDoc) => {
+          clonedDoc.querySelectorAll("[data-no-export]").forEach(el => {
+            el.style.display = "none";
+          });
+        }
+      });
+
+      root.unmount();
+      document.body.removeChild(container);
+
+      resolve(canvas);
+    }, 300);
+  });
+}
 export default NormalChart;

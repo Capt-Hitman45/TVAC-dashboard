@@ -1,20 +1,22 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useLocation } from 'react-router-dom';
 import html2canvas from 'html2canvas';
 import StarsVideoBG from '../ui/video';
 import DriverTutorial from '../components/DriverTutorial';
-
+import LivePressureGauge from '../components/LivePressureGauge';
+import TankPressureGauge from '../components/TankPressureGauge';
 // Import components
-import Sidebar from '../components/Sidebar'; 
+import Sidebar from '../components/Sidebar';
 import ChartRenderer from './ChartRender';
 import { useDataProcessor } from '../components/DataProcessor';
 import { createSSEConnection, getStorageKey, colors } from '../components/ChartUtils';
+import InfoTooltip from '../components/InfoTooltip';
 
 import API_BASE from '../config/api';
 
 const VisualizationPage = () => {
   const navigate = useNavigate();
-  
+
   // State variables
   const [databases, setDatabases] = useState([]);
   const [collections, setCollections] = useState([]);
@@ -29,11 +31,11 @@ const VisualizationPage = () => {
   const [liveConfirmationDialog, setLiveConfirmationDialog] = useState(false);
   const [isStreaming, setIsStreaming] = useState(false);
   const [connectionStatus, setConnectionStatus] = useState('disconnected');
-  
+
   // Compare mode state
   const [compareMode, setCompareMode] = useState(false);
   const [comparedGroupId, setComparedGroupId] = useState(null);
-  
+
   // Data stores
   const [liveDataStore, setLiveDataStore] = useState({});
   const [historicalData, setHistoricalData] = useState({});
@@ -41,7 +43,7 @@ const VisualizationPage = () => {
 
   // Selected charts
   const [selectedChartIds, setSelectedChartIds] = useState([]);
-  
+
   // Refs
   const chartContainerRefs = useRef({});
   const sseConnections = useRef({});
@@ -50,19 +52,21 @@ const VisualizationPage = () => {
   const plotGroupsStore = useRef({});
   const reconnectionDelays = useRef({});
 
-  const [showTutorial, setShowTutorial] = useState(false); 
+  const [showTutorial, setShowTutorial] = useState(false);
   const [showTutorialPrompt, setShowTutorialPrompt] = useState(false);
+  const [timeWindow, setTimeWindow] = useState("ALL");
+  const [currentSegmentIndex, setCurrentSegmentIndex] = useState(0);
 
   // Data processor hook
   const { groupParameters } = useDataProcessor();
-  
+
   // Clear parameters on collection change
   const clearParametersOnCollectionChange = () => {
     setParameters([]);
     setPlotGroups([]);
     setCurrentData([]);
   };
-  
+
   // Update current data based on mode
   const updateCurrentData = useCallback(() => {
     if (!selectedDb || !selectedCollection) {
@@ -81,44 +85,44 @@ const VisualizationPage = () => {
             t.parameter === obj.parameter
           ))
         );
-        setCurrentData(uniqueData);
+        setCurrentData(getFilteredDataByTime(uniqueData));
       } else {
-        setCurrentData(allData);
+        setCurrentData(getFilteredDataByTime(allData));
       }
     } else {
-      setCurrentData(historicalData[key] || []);
+      setCurrentData(getFilteredDataByTime(historicalData[key] || []));
     }
   }, [selectedDb, selectedCollection, isLiveModeActive, historicalData, liveDataStore]);
-  
+
   const downloadChart = async (chartId) => {
-  const chartElement = chartContainerRefs.current[chartId];
-  if (!chartElement) {
-    console.error('Download failed: chart ref missing', chartId);
-    return;
-  }
+    const chartElement = chartContainerRefs.current[chartId];
+    if (!chartElement) {
+      console.error('Download failed: chart ref missing', chartId);
+      return;
+    }
 
-  // add export class (same as before)
-  chartElement.classList.add('chart-export-bg');
+    // add export class (same as before)
+    chartElement.classList.add('chart-export-bg');
 
-  try {
-    const canvas = await html2canvas(chartElement, {
-      scale: 2,
-      useCORS: true,
-      logging: false,
-      backgroundColor: null   // 🔥 DO NOT FORCE COLOR
-    });
+    try {
+      const canvas = await html2canvas(chartElement, {
+        scale: 2,
+        useCORS: true,
+        logging: false,
+        backgroundColor: null   // 🔥 DO NOT FORCE COLOR
+      });
 
-    const link = document.createElement('a');
-    link.download = `${chartId}.png`;
-    link.href = canvas.toDataURL('image/png');
-    link.click();
-  } catch (err) {
-    console.error('Download error:', err);
-  } finally {
-    chartElement.classList.remove('chart-export-bg');
-  }
-};
-  
+      const link = document.createElement('a');
+      link.download = `${chartId}.png`;
+      link.href = canvas.toDataURL('image/png');
+      link.click();
+    } catch (err) {
+      console.error('Download error:', err);
+    } finally {
+      chartElement.classList.remove('chart-export-bg');
+    }
+  };
+
   // Fetch databases
   const fetchDatabases = useCallback(async () => {
     try {
@@ -134,7 +138,7 @@ const VisualizationPage = () => {
       console.error("Database fetch error:", err);
     }
   }, []);
-  
+
   // Fetch collections
   const fetchCollections = useCallback(async (dbName) => {
     try {
@@ -153,7 +157,7 @@ const VisualizationPage = () => {
       console.error("Collections fetch error:", err);
     }
   }, []);
-  
+
   // Fetch collection data
   const fetchCollectionData = useCallback(async () => {
     if (!selectedDb || !selectedCollection) return;
@@ -161,27 +165,27 @@ const VisualizationPage = () => {
     setLoading(true);
     try {
       const [telemetryRes, paramsRes] = await Promise.all([
-        fetch(`${API_BASE}/api/telemetry?dbName=${selectedDb}&collection=${selectedCollection}&limit=1000`),
+        fetch(`${API_BASE}/api/telemetry?dbName=${selectedDb}&collection=${selectedCollection}&limit=60000`),
         fetch(`${API_BASE}/api/parameters?dbName=${selectedDb}&collection=${selectedCollection}`)
       ]);
-      
+
       if (!telemetryRes.ok) throw new Error('Failed to load telemetry');
       const telemetry = await telemetryRes.json();
-      
+
       let processedData = [];
       if (telemetry.data && Array.isArray(telemetry.data)) {
         processedData = telemetry.data.map(item => {
           const isStsCollection = selectedCollection.toLowerCase().endsWith('_sts');
           const isPowerCollection = selectedCollection.toLowerCase().includes('_power') ||
             selectedCollection.toLowerCase().includes('_pwr');
-          
+
           let parameterName;
           if (isStsCollection) {
             parameterName = item.subsystem || item.parameter || 'unknown';
           } else {
             parameterName = item.parameter || 'unknown';
           }
-          
+
           let rawValue;
           if (isPowerCollection) {
             rawValue = item.voltage_v !== undefined ? item.voltage_v :
@@ -193,27 +197,27 @@ const VisualizationPage = () => {
               item.temperature_c !== undefined ? item.temperature_c :
                 item.value !== undefined ? item.value : null;
           }
-          
+
           const voltage_v = item.voltage_v !== undefined ? Number(item.voltage_v) : null;
           const current_a = item.current_a !== undefined ? Number(item.current_a) : null;
           const power_w = item.power_w !== undefined ? Number(item.power_w) : null;
-          
+
           const statusValue = item.status || item.heater_status || item.state || null;
-          
+
           const minThreshold = item.min_limit !== undefined ? item.min_limit :
             item.min_threshold !== undefined ? item.min_threshold :
               item.min_threshold_val !== undefined ? item.min_threshold_val : null;
           const maxThreshold = item.max_limit !== undefined ? item.max_limit :
             item.max_threshold !== undefined ? item.max_threshold :
               item.max_threshold_val !== undefined ? item.max_threshold_val : null;
-          
+
           const numericValue = rawValue !== null ? Number(rawValue) : null;
           const dlTemperature = item.dl_temperature_c !== undefined
             ? Number(item.dl_temperature_c)
             : null;
 
           const isNumeric = numericValue !== null && !isNaN(numericValue);
-          
+
           let isStatusOnly = false;
           const statusStr = String(statusValue || '').toLowerCase();
           const hasValidStatus = ['on', 'off', 'boot', 'safe', 'normal', 'critical', 'high', 'low'].includes(statusStr);
@@ -222,7 +226,7 @@ const VisualizationPage = () => {
           } else if (!isNumeric && hasValidStatus) {
             isStatusOnly = true;
           }
-          
+
           return {
             ...item,
             timestamp: new Date(
@@ -249,12 +253,12 @@ const VisualizationPage = () => {
           };
         }).filter(d => d.timestamp && d.parameter);
       }
-      
+
       setHistoricalData(prev => ({
         ...prev,
         [key]: processedData
       }));
-      
+
       let paramList = [];
       if (paramsRes.ok) {
         const params = await paramsRes.json();
@@ -265,7 +269,7 @@ const VisualizationPage = () => {
       if (paramList.length === 0) {
         paramList = [...new Set(processedData.map(item => item.parameter).filter(Boolean))];
       }
-      
+
       setParameters(paramList);
       parametersStore.current[key] = paramList;
       const groups = groupParameters(paramList, processedData, selectedCollection);
@@ -277,12 +281,12 @@ const VisualizationPage = () => {
       setLoading(false);
     }
   }, [selectedDb, selectedCollection, groupParameters]);
-  
+
   // Live mode functions
   const startLiveMode = () => {
     setLiveConfirmationDialog(true);
   };
-  
+
   const confirmLiveMode = () => {
     const startTime = Date.now();
     setLiveStartTime(startTime);
@@ -290,10 +294,10 @@ const VisualizationPage = () => {
     setLiveConfirmationDialog(false);
     setLiveDataStore({});
     globalLiveStartRef.current = startTime;
-    
+
     startSSEForAllCollections();
   };
-  
+
   const stopLiveMode = () => {
     setIsLiveModeActive(false);
     setLiveStartTime(null);
@@ -306,7 +310,7 @@ const VisualizationPage = () => {
     localStorage.setItem('missionCompleted', 'true');
     setShowTutorial(false);
   };
-  
+
   // SSE functions
   const startSSEConnection = useCallback((db) => {
     const combinedKey = `${db}_all`;
@@ -317,24 +321,24 @@ const VisualizationPage = () => {
       console.error('Cannot start SSE: No database');
       return;
     }
-    
+
     console.log(`🔄 Starting COMBINED SSE for ${db}`);
     const eventSource = createSSEConnection(
       `${API_BASE}/api/telemetry/live-all?dbName=${db}`
     );
     sseConnections.current[combinedKey] = eventSource;
     setConnectionStatus('connecting');
-    
+
     eventSource.onopen = () => {
       console.log(`✅ COMBINED SSE Connection established for ${db}`);
       setConnectionStatus('connected');
       setIsStreaming(true);
     };
-    
+
     eventSource.onmessage = (event) => {
       try {
         if (event.data === ': keepalive') return;
-        
+
         const parsedData = JSON.parse(event.data);
         if (parsedData.type === 'data' && parsedData.data && parsedData.collection) {
           const col = parsedData.collection;
@@ -342,7 +346,7 @@ const VisualizationPage = () => {
           const isStsCollection = col.toLowerCase().endsWith('_sts');
           const isPowerCollection = col.toLowerCase().includes('_power') ||
             col.toLowerCase().includes('_pwr');
-          
+
           let parameterName;
           if (isStsCollection) {
             parameterName = parsedData.data.subsystem ||
@@ -353,12 +357,12 @@ const VisualizationPage = () => {
               parsedData.data.sensor ||
               'unknown';
           }
-          
+
           const statusValue = parsedData.data.status ||
             parsedData.data.heater_status ||
             parsedData.data.state ||
             null;
-          
+
           let rawValue;
           if (isPowerCollection) {
             rawValue = parsedData.data.voltage_v !== undefined ? parsedData.data.voltage_v :
@@ -370,11 +374,11 @@ const VisualizationPage = () => {
               parsedData.data.temperature_c !== undefined ? parsedData.data.temperature_c :
                 parsedData.data.value !== undefined ? parsedData.data.value : null;
           }
-          
+
           const voltage_v = parsedData.data.voltage_v !== undefined ? Number(parsedData.data.voltage_v) : null;
           const current_a = parsedData.data.current_a !== undefined ? Number(parsedData.data.current_a) : null;
           const power_w = parsedData.data.power_w !== undefined ? Number(parsedData.data.power_w) : null;
-          
+
           const minThreshold = parsedData.data.min_limit !== undefined ? parsedData.data.min_limit :
             parsedData.data.min_threshold !== undefined ? parsedData.data.min_threshold :
               parsedData.data.min_threshold_val !== undefined ? parsedData.data.min_threshold_val : null;
@@ -388,7 +392,7 @@ const VisualizationPage = () => {
 
           const numericValue = rawValue !== null ? Number(rawValue) : null;
           const isNumeric = numericValue !== null && !isNaN(numericValue);
-          
+
           let isStatusOnly = false;
           const statusStr = String(statusValue || '').toLowerCase();
           const hasValidStatus = ['on', 'off', 'boot', 'safe', 'normal', 'critical'].includes(statusStr);
@@ -397,7 +401,7 @@ const VisualizationPage = () => {
           } else if (!isNumeric && hasValidStatus) {
             isStatusOnly = true;
           }
-          
+
           const newDataPoint = {
             ...parsedData.data,
             timestamp: Date.now(),
@@ -418,7 +422,7 @@ const VisualizationPage = () => {
             max_threshold: maxThreshold !== null ? Number(maxThreshold) : null,
             status: statusValue || 'UNKNOWN'
           };
-          
+
           setLiveDataStore(prev => {
             const currentLiveData = prev[key] || [];
             const updatedLiveData = [...currentLiveData, newDataPoint];
@@ -428,13 +432,13 @@ const VisualizationPage = () => {
               [key]: trimmedData
             };
           });
-          
+
           if (parameterName && parameterName !== 'unknown') {
             let currentParams = parametersStore.current[key] || [];
             if (!currentParams.includes(parameterName)) {
               currentParams = [...new Set([...currentParams, parameterName])];
               parametersStore.current[key] = currentParams;
-              
+
               let currentGroups = plotGroupsStore.current[key] || [];
               const existingGroup = currentGroups.find(g => g.parameters.includes(parameterName));
               if (!existingGroup) {
@@ -450,7 +454,7 @@ const VisualizationPage = () => {
                   plotGroupsStore.current[key] = currentGroups;
                 }
               }
-              
+
               if (db === selectedDb && col === selectedCollection) {
                 setParameters(currentParams);
                 setPlotGroups(currentGroups);
@@ -466,17 +470,17 @@ const VisualizationPage = () => {
         console.error('Error parsing SSE data:', error, event.data);
       }
     };
-    
+
     eventSource.onerror = (error) => {
       console.error(`❌ COMBINED SSE Connection error for ${db}:`, error);
       setConnectionStatus('error');
       setIsStreaming(false);
-      
+
       const key = `${db}_backoff`;
       let delay = reconnectionDelays.current[key] || 5000;
       delay = Math.min(delay * 2, 20000);
       reconnectionDelays.current[key] = delay;
-      
+
       setTimeout(() => {
         if (isLiveModeActive) {
           console.log(`🔄 Attempting COMBINED SSE reconnection for ${db} in ${delay / 1000}s...`);
@@ -485,12 +489,12 @@ const VisualizationPage = () => {
       }, delay);
     };
   }, [isLiveModeActive, selectedDb, selectedCollection]);
-  
+
   const startSSEForAllCollections = useCallback(() => {
     if (!selectedDb) return;
     startSSEConnection(selectedDb);
   }, [selectedDb, startSSEConnection]);
-  
+
   const cleanupAllSSE = () => {
     Object.values(sseConnections.current).forEach(es => es.close());
     sseConnections.current = {};
@@ -498,7 +502,7 @@ const VisualizationPage = () => {
     setIsStreaming(false);
     setConnectionStatus('disconnected');
   };
-  
+
   // Effects
   useEffect(() => {
     fetchDatabases();
@@ -507,15 +511,41 @@ const VisualizationPage = () => {
     };
   }, [fetchDatabases]);
 
-  useEffect(() => {
-  const hasCompleted = localStorage.getItem('missionCompleted');
-  const hasAsked = sessionStorage.getItem('askedTutorial');
+  // 🔥 AUTO SELECT DB & COLLECTION FROM URL
+  const location = useLocation();
 
-  if (!hasCompleted && !hasAsked) {
-    setShowTutorialPrompt(true); // 🔥 show modal
-    sessionStorage.setItem('askedTutorial', 'true');
-  }
-}, []);
+  useEffect(() => {
+    const params = new URLSearchParams(location.search);
+
+    const dbParam = params.get("db");
+    const collectionParam = params.get("collection");
+    const parameterParam = params.get("parameter");
+
+    if (dbParam) setSelectedDb(dbParam);
+    if (collectionParam) setSelectedCollection(collectionParam);
+
+    if (parameterParam) {
+      const id = parameterParam
+        .toLowerCase()
+        .replace(/\s/g, '-')
+        .replace(/[^a-z0-9-]/g, '');
+
+      setSelectedChartIds([id]);
+    }
+  }, [location.search]);
+
+
+
+
+  useEffect(() => {
+    const hasCompleted = localStorage.getItem('missionCompleted');
+    const hasAsked = sessionStorage.getItem('askedTutorial');
+
+    if (!hasCompleted && !hasAsked) {
+      setShowTutorialPrompt(true); // 🔥 show modal
+      sessionStorage.setItem('askedTutorial', 'true');
+    }
+  }, []);
 
   useEffect(() => {
     if (selectedDb) {
@@ -526,7 +556,7 @@ const VisualizationPage = () => {
       setSelectedCollection('');
     }
   }, [selectedDb, fetchCollections]);
-  
+
   useEffect(() => {
     if (selectedDb && selectedCollection) {
       const key = getStorageKey(selectedDb, selectedCollection);
@@ -537,29 +567,112 @@ const VisualizationPage = () => {
       clearParametersOnCollectionChange();
     }
   }, [selectedDb, selectedCollection, fetchCollectionData]);
-  
+
   useEffect(() => {
     updateCurrentData();
-  }, [selectedDb, selectedCollection, isLiveModeActive, historicalData, liveDataStore, updateCurrentData]);
-  
+  }, [selectedDb, selectedCollection, isLiveModeActive, historicalData, liveDataStore, timeWindow, updateCurrentData]);
+
+  const segmentationMeta = React.useMemo(() => {
+
+
+    if (timeWindow === "ALL") {
+      return { data: currentData, totalSegments: 1 };
+    }
+
+    if (!currentData || currentData.length === 0) {
+      return { data: [], totalSegments: 0 };
+    }
+
+    const sortedByTime = [...currentData].sort(
+      (a, b) => a.timestamp - b.timestamp
+    );
+
+    const hoursMap = {
+      "2H": 2,
+      "4H": 4,
+      "8H": 8,
+      "12H": 12,
+      "24H": 24
+    };
+
+    const hours = hoursMap[timeWindow];
+    const segmentDuration = hours * 60 * 60 * 1000;
+
+    const startTime = sortedByTime[0].timestamp;
+    const endTime = sortedByTime[sortedByTime.length - 1].timestamp;
+
+    const totalSegments = Math.max(
+      1,
+      Math.ceil((endTime - startTime) / segmentDuration)
+    );
+
+
+    const segmentStart =
+      startTime + currentSegmentIndex * segmentDuration;
+
+    const segmentEnd = segmentStart + segmentDuration;
+
+    const segmentData = sortedByTime.filter(
+      d => d.timestamp >= segmentStart && d.timestamp < segmentEnd
+    );
+
+    return { data: segmentData, totalSegments };
+
+  }, [currentData, timeWindow, currentSegmentIndex]);
+  useEffect(() => {
+
+    if (timeWindow === "ALL") return;
+
+    if (currentSegmentIndex > segmentationMeta.totalSegments - 1) {
+      setCurrentSegmentIndex(0);
+    }
+
+  }, [segmentationMeta.totalSegments]);
+
+
+
   useEffect(() => {
     if (isLiveModeActive && selectedDb) {
       startSSEForAllCollections();
     }
   }, [isLiveModeActive, selectedDb, startSSEForAllCollections]);
-  
+
+  useEffect(() => {
+    setTimeWindow("ALL");
+    setCurrentSegmentIndex(0);
+  }, [selectedDb, selectedCollection]);
+
+
+  const getFilteredDataByTime = useCallback((data) => {
+    if (timeWindow === "ALL") return data;
+
+    const hoursMap = {
+      "2H": 2,
+      "4H": 4,
+      "8H": 8,
+      "12H": 12,
+      "24H": 24
+    };
+
+    const selectedHours = hoursMap[timeWindow];
+    const now = Date.now();
+    const cutoff = now - (selectedHours * 60 * 60 * 1000);
+
+    return data.filter(d => d.timestamp >= cutoff);
+  }, [timeWindow]);
+
   // Render selected charts
   const renderSelectedCharts = () => {
     return selectedChartIds.map(id => {
       const group = plotGroups.find(g => g.id === id);
       if (!group) return null;
-      
+
       return (
         <ChartRenderer
           key={id}
           id={id}
           group={group}
-          currentData={currentData}
+          currentData={segmentationMeta.data}
           compareMode={compareMode}
           comparedGroupId={comparedGroupId}
           fullScreenChart={fullScreenChart}
@@ -573,64 +686,57 @@ const VisualizationPage = () => {
           liveStartTime={liveStartTime}
           chartContainerRefs={chartContainerRefs}
           selectedCollection={selectedCollection}
-          selectedDbName={selectedDb} 
+          selectedDbName={selectedDb}
         />
       );
     });
   };
-  
+
   return (
-    
+
     <div className="min-h-screen bg-transparent text-white relative overflow-x-hidden">
       <StarsVideoBG />
 
       {showTutorialPrompt && (
-  <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-md flex items-center justify-center">
-    <div className="bg-gradient-to-br from-indigo-900 to-slate-900 
+        <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-md flex items-center justify-center">
+          <div className="bg-gradient-to-br from-indigo-900 to-slate-900 
                     p-8 rounded-2xl max-w-md w-full text-center 
                     border border-indigo-500 shadow-2xl">
-      <h2 className="text-2xl font-bold mb-4">🚀 Mission Briefing</h2>
+            <h2 className="text-2xl font-bold mb-4">🚀 Mission Briefing</h2>
 
-      <p className="text-gray-300 mb-6">
-        Would you like a guided tour of Mission Control, or jump straight
-        into live telemetry operations?
-      </p>
+            <p className="text-gray-300 mb-6">
+              Would you like a guided tour of Mission Control, or jump straight
+              into live telemetry operations?
+            </p>
 
-      <div className="flex gap-4 justify-center">
-        <button
-          onClick={() => {
-            setShowTutorial(true);
-            setShowTutorialPrompt(false);
-          }}
-          className="px-5 py-3 bg-indigo-600 rounded-lg 
+            <div className="flex gap-4 justify-center">
+              <button
+                onClick={() => {
+                  setShowTutorial(true);
+                  setShowTutorialPrompt(false);
+                }}
+                className="px-5 py-3 bg-indigo-600 rounded-lg 
                      hover:bg-indigo-700 transition font-semibold"
-        >
-          Start Tutorial
-        </button>
+              >
+                Start Tutorial
+              </button>
 
-        <button
-          onClick={() => {
-            localStorage.setItem('missionCompleted', 'skipped');
-            setShowTutorialPrompt(false);
-          }}
-          className="px-5 py-3 bg-gray-700 rounded-lg 
+              <button
+                onClick={() => {
+                  localStorage.setItem('missionCompleted', 'skipped');
+                  setShowTutorialPrompt(false);
+                }}
+                className="px-5 py-3 bg-gray-700 rounded-lg 
                      hover:bg-gray-600 transition font-semibold"
-        >
-          Jump In
-        </button>
-      </div>
-    </div>
-  </div>
-)}
-      
-      <div className="fixed top-4 left-4 z-20">
-        <img
-          src="/logo.png"
-          alt="Logo"
-          className="w-32 md:w-48 h-8 md:h-12 drop-shadow-[0_0_10px_white]"
-        />
-      </div>
-      
+              >
+                Jump In
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+
       {/* Live Mode Confirmation Dialog */}
       {liveConfirmationDialog && (
         <div className="fixed inset-0 bg-black/80 backdrop-blur-sm flex items-center justify-center z-50 p-4">
@@ -668,7 +774,7 @@ const VisualizationPage = () => {
           </div>
         </div>
       )}
-      
+
       <div className="relative z-10 pt-16 md:pt-20 flex">
         <Sidebar
           databases={databases}
@@ -693,7 +799,7 @@ const VisualizationPage = () => {
           getStorageKey={getStorageKey}
           onStartTutorial={() => setShowTutorial(true)}
         />
-        
+
         <div className="flex-1 p-4 md:p-6 overflow-y-auto max-h-screen">
           {selectedDb && selectedCollection ? (
             <>
@@ -704,9 +810,9 @@ const VisualizationPage = () => {
                     WebkitBackgroundClip: 'text',
                     WebkitTextFillColor: 'transparent'
                   }}>
-                   Satellite Telemetry Dashboard
+                  Satellite Telemetry Dashboard
                 </h1>
-                
+
                 {/* Global Compare Mode Indicator */}
                 {compareMode && (
                   <div className="mb-6 p-4 rounded-xl border animate-pulse" style={{
@@ -716,7 +822,7 @@ const VisualizationPage = () => {
                     <div className="flex items-center justify-between">
                       <div className="flex items-center">
                         <div className="w-8 h-8 rounded-full bg-purple-500 flex items-center justify-center mr-3">
-                          
+
                         </div>
                         <div>
                           <h3 className="font-bold" style={{ color: '#8B5CF6' }}>
@@ -745,7 +851,7 @@ const VisualizationPage = () => {
                     </div>
                   </div>
                 )}
-                
+
                 {/* Mode Indicator Card */}
                 <div className="backdrop-blur-sm p-5 rounded-xl mb-8 border"
                   style={{
@@ -773,10 +879,24 @@ const VisualizationPage = () => {
                         </div>
                       )}
                     </div>
+                    {isLiveModeActive && (
+                      <button
+                        className="px-4 py-2 bg-cyan-700/50 backdrop-blur-md text-white font-semibold 
+                           rounded-lg hover:bg-transparent transition shadow-md 
+                           flex items-center justify-center gap-1.5
+                           border border-cyan-400"
+                        onClick={() => {
+                          // You can add toggle functionality if needed
+                        }}
+                      >
+                        ⚡ Live Gauges Active
+                      </button>
+                    )}
                   </div>
                 </div>
               </div>
-              
+
+
               <div className="mb-10">
                 <h2 className="text-2xl lg:text-3xl font-bold text-center mb-8"
                   style={{ color: colors.plots.primary }}>
@@ -787,14 +907,17 @@ const VisualizationPage = () => {
                     </span>
                   )}
                 </h2>
-                
+
+
+
+
                 {/* Multi-Select Dropdown */}
                 <div className="backdrop-blur-md p-5 rounded-2xl mb-8 border border-gray-700 shadow-xl bg-gray-900/80">
                   <label className="block text-base font-semibold mb-3" style={{ color: colors.sidebar.accent }}>
                     Select Parameters / Subsystems
                   </label>
                   <select
-                  data-tutorial="parameter-select"
+                    data-tutorial="parameter-select"
                     multiple
                     value={selectedChartIds}
                     onChange={e => {
@@ -815,7 +938,7 @@ const VisualizationPage = () => {
                       >
                         {g.name} ({g.type === 'status' ? 'Status' : 'Numeric'})
                       </option>
-                      
+
                     ))}
                   </select>
                   <div className="flex items-center justify-between mt-3 text-sm text-gray-400">
@@ -832,7 +955,70 @@ const VisualizationPage = () => {
                     )}
                   </div>
                 </div>
-                
+
+                {/* Time Segmentation Dropdown */}
+                <div className="backdrop-blur-md p-4 rounded-2xl mb-6 border border-gray-700 bg-gray-900/80">
+                  <label className="block text-sm font-semibold mb-2 text-cyan-400">
+                    Time Segmentation
+                    <InfoTooltip
+                      text={
+                        <>
+                          <p>Divides the entire dataset into fixed time blocks.</p>
+                          <p>Example: 2H splits data into 2-hour segments.</p>
+                          <p>Use arrows to move between segments.</p>
+                        </>
+                      }
+                    />
+                  </label>
+
+
+                  <select
+                    value={timeWindow}
+                    onChange={(e) => setTimeWindow(e.target.value)}
+                    className="w-full p-3 bg-gray-950 border border-gray-600 rounded-xl text-white
+      focus:outline-none focus:ring-2 focus:ring-cyan-500 focus:border-cyan-500"
+                  >
+                    <option value="ALL">Complete Data</option>
+                    <option value="2H">2 Hours</option>
+                    <option value="4H">4 Hours</option>
+                    <option value="8H">8 Hours</option>
+                    <option value="12H">12 Hours</option>
+                    <option value="24H">24 Hours</option>
+                  </select>
+                </div>
+                {timeWindow !== "ALL" && (
+                  <div className="flex items-center gap-4 mt-4">
+
+                    <button
+                      disabled={currentSegmentIndex === 0}
+                      onClick={() =>
+                        setCurrentSegmentIndex(prev => Math.max(prev - 1, 0))
+                      }
+                      className="px-4 py-2 bg-gray-800 rounded-lg disabled:opacity-40"
+                    >
+                      ◀ Previous
+                    </button>
+
+                    <span className="text-gray-400">
+                      Segment {currentSegmentIndex + 1} / {segmentationMeta.totalSegments}
+                    </span>
+
+                    <button
+                      disabled={currentSegmentIndex >= segmentationMeta.totalSegments - 1}
+                      onClick={() =>
+                        setCurrentSegmentIndex(prev =>
+                          Math.min(prev + 1, segmentationMeta.totalSegments - 1)
+                        )
+                      }
+                      className="px-4 py-2 bg-gray-800 rounded-lg disabled:opacity-40"
+                    >
+                      Next ▶
+                    </button>
+
+                  </div>
+
+                )}
+
                 {/* Render Charts */}
                 {loading ? (
                   <div className="text-center py-16">
@@ -871,7 +1057,7 @@ const VisualizationPage = () => {
           )}
         </div>
       </div>
-       <DriverTutorial isOpen={showTutorial} onComplete={handleTutorialComplete} />
+      <DriverTutorial isOpen={showTutorial} onComplete={handleTutorialComplete} />
     </div>
   );
 };

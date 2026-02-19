@@ -25,3 +25,9 @@ Thumbs.db
 # Logs
 logs/
 *.log
+
+*backup*.js
+* (backup).js
+
+telemetry-reports/
+backend/telemetry-reports/

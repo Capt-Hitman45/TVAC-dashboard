@@ -8,8 +8,14 @@ const cors = require('cors');
 const app = express();
 const server = http.createServer(app);
 
-app.use(express.json({ limit: '100mb' })); // Increase from default 100kb to 50MB
-app.use(express.urlencoded({ extended: true, limit: '100mb', extended: true  }));
+const multer = require("multer");
+const upload = multer({
+  limits: { fileSize: 200 * 1024 * 1024 } // 150MB
+});
+
+
+app.use(express.json({ limit: '200mb' })); // Increase from default 100kb to 50MB
+app.use(express.urlencoded({ extended: true, limit: '200mb', extended: true }));
 
 const isAllowedOrigin = (origin) => {
   if (!origin) return true; // allow same-origin / curl / server-side
@@ -30,14 +36,13 @@ const isAllowedOrigin = (origin) => {
   }
 };
 
-
 // ======================
 // CORS Configuration - UPDATED
 // ======================
 app.use(cors({
   origin: (origin, callback) => {
     if (isAllowedOrigin(origin)) {
-      callback(null, origin); // 🔥 echo exact origin
+      callback(null, true); // 🔥 echo exact origin
     } else {
       callback(new Error("CORS blocked"));
     }
@@ -48,14 +53,13 @@ app.use(cors({
   exposedHeaders: ['Content-Type', 'Cache-Control', 'Content-Length']
 }));
 
-
 // ======================
 // MongoDB Connection
 // ======================
 
-
 const MONGO_CANDIDATES = [
   process.env.MONGO_URI,
+  "mongodb://localhost:27017",
   "mongodb://mongodb:27017",                 // docker-compose mongo
   "mongodb://host.docker.internal:27017",    // host mongo (mac/win/linux)
 ].filter(Boolean);
@@ -65,7 +69,7 @@ let isMongoConnected = false;
 let activeMongoUri = null;
 
 async function connectMongoDB() {
-  for (;;) {
+  for (; ;) {
     for (const uri of MONGO_CANDIDATES) {
       try {
         console.log("🔌 Trying MongoDB:", uri);
@@ -148,199 +152,50 @@ const rankParametersForReport = async (dbName, hours = 2) => {
     .map(([param]) => param);
 };
 
-// ======================
-// AI-selected top parameters for report
-// ======================
-app.get('/api/report/top-parameters', async (req, res) => {
-  try {
-    const { dbName, collection, hours = 2, limit = 10 } = req.query;
 
-    if (!dbName || !collection) {
-      return res.status(400).json({ success: false, error: 'Missing dbName or collection' });
+
+app.post('/api/report/save-pdf', upload.single("file"), async (req, res) => {
+
+  try {
+    const { dbName, collection, parameter, fileName } = req.body;
+        // Log file size
+    console.log(`📊 Uploaded file size: ${req.file?.buffer?.length || 0} bytes`);
+    console.log(`📊 File size in MB: ${(req.file?.buffer?.length || 0) / (1024 * 1024)} MB`);
+    if (!req.file) {
+      return res.status(400).json({ success: false, error: "No file uploaded" });
     }
 
-    const db = mongoClient.db(dbName);
-    const coll = db.collection(collection);
+    const PROJECT_ROOT = process.cwd();
+    const REPORT_ROOT = path.join(PROJECT_ROOT, 'telemetry-reports');
 
-    const since = new Date(Date.now() - Number(hours) * 60 * 60 * 1000);
-
-    const result = await coll.aggregate([
-      {
-        $match: {
-          time_ist: { $exists: true }
-        }
-      },
-      {
-        $addFields: {
-          numeric_value: {
-            $ifNull: [
-              "$temperature_c",
-              { $ifNull: ["$value", null] }
-            ]
-          }
-        }
-      },
-      {
-        $match: {
-          numeric_value: { $ne: null }
-        }
-      },
-      {
-        $group: {
-          _id: "$parameter",
-          variance: { $stdDevPop: "$numeric_value" },
-          count: { $sum: 1 }
-        }
-      },
-      { $sort: { variance: -1 } },
-      { $limit: Number(limit) }
-    ]).toArray();
-
-    res.json({
-      success: true,
-      parameters: result.map(r => r._id)
-    });
-
-  } catch (err) {
-    console.error('Top parameter analysis failed', err);
-    res.status(500).json({ success: false, error: err.message });
-  }
-});
-
-app.post('/api/report/top-parameters', async (req, res) => {
-  const { dbName, hours = 2, limit = 10 } = req.body;
-
-  if (!dbName) {
-    return res.status(400).json({ success: false, error: 'dbName required' });
-  }
-
-  const db = mongoClient.db(dbName);
-  const collections = await db.listCollections().toArray();
-
-  const now = Date.now();
-  const since = now - hours * 60 * 60 * 1000;
-
-  const scoreMap = new Map();
-
-  for (const col of collections) {
-    const coll = db.collection(col.name);
-
-    const docs = await coll.find({
-      time_ist: { $exists: true }
-    }).toArray();
-
-    docs.forEach(doc => {
-      const p = processTelemetryDoc(doc);
-      const key = `${col.name}::${p.parameter}`;
-
-      let score = scoreMap.get(key) || {
-        parameter: p.parameter,
-        collection: col.name,
-        score: 0
-      };
-
-      if (p.min_threshold != null && p.value < p.min_threshold) score.score += 5;
-      if (p.max_threshold != null && p.value > p.max_threshold) score.score += 5;
-
-      if (p.dl_temperature_c != null && p.temperature_c != null) {
-        const diff = Math.abs(p.dl_temperature_c - p.temperature_c);
-        score.score += diff > 5 ? 3 : 1;
-      }
-
-      scoreMap.set(key, score);
-    });
-  }
-
-  const ranked = [...scoreMap.values()]
-    .sort((a, b) => b.score - a.score)
-    .slice(0, limit);
-
-  res.json({
-    success: true,
-    parameters: ranked
-  });
-});
-
-app.post('/api/report/save-pdf', async (req, res) => {
-  console.log('📄 PDF save request received');
-  
-  try {
-    const {
+    const baseDir = path.join(
+      REPORT_ROOT,
       dbName,
       collection,
-      parameter,
-      fileName,
-      pdfBase64
-    } = req.body;
+      parameter.replace(/[^a-z0-9]/gi, '_')
+    );
 
-    console.log('📄 Request data:', {
-      dbName: !!dbName,
-      collection: !!collection,
-      parameter: !!parameter,
-      fileName: !!fileName,
-      pdfBase64Length: pdfBase64 ? pdfBase64.length : 0
-    });
-
-    // 🚨 Validate all required fields
-    if (!dbName || !collection || !parameter || !pdfBase64) {
-      return res.status(400).json({
-        success: false,
-        error: 'Missing required fields',
-        received: {
-          dbName: dbName || 'MISSING',
-          collection: collection || 'MISSING',
-          parameter: parameter || 'MISSING',
-          fileName: fileName || 'MISSING',
-          hasPdfBase64: !!pdfBase64
-        }
-      });
-    }
-
-    // 🚨 FIX: Use home directory properly
-   const baseDir = path.join(
-  process.env.REPORT_BASE_DIR || '/home/telemetry-reports',
-  dbName,
-  collection,
-  parameter.replace(/[^a-z0-9]/gi, '_')
-);
-
-    console.log('📁 Creating directory:', baseDir);
-    
-    // Create folders recursively
     if (!fs.existsSync(baseDir)) {
       fs.mkdirSync(baseDir, { recursive: true });
     }
 
-    // 🧹 Remove base64 header if present
-    let base64Data = pdfBase64;
-    if (pdfBase64.startsWith('data:application/pdf;base64,')) {
-      base64Data = pdfBase64.replace(/^data:application\/pdf;base64,/, '');
-    }
+    const filePath = path.join(baseDir, fileName);
 
-    // 💾 Final file path
-    const filePath = path.join(baseDir, fileName || `report_${Date.now()}.pdf`);
-    
-    console.log('💾 Writing file:', filePath);
-    
-    // ✍️ Write PDF
-    fs.writeFileSync(filePath, Buffer.from(base64Data, 'base64'));
+    fs.writeFileSync(filePath, req.file.buffer);
 
-    console.log(`✅ PDF saved at: ${filePath}`);
+    console.log("✅ PDF saved:", filePath);
 
     res.json({
       success: true,
-      path: filePath,
-      size: fs.statSync(filePath).size
+      path: filePath
     });
 
   } catch (err) {
-    console.error('❌ PDF save failed:', err);
-    res.status(500).json({
-      success: false,
-      error: err.message
-    });
+    console.error("❌ Save failed:", err);
+    res.status(500).json({ success: false, error: err.message });
   }
 });
+
 
 // ======================
 // Helper Functions
@@ -359,24 +214,37 @@ const parseDate = (dateStr) => {
 
 // 🚨 NEW: Unified data processor (shared across endpoints for consistency)
 
+// In your backend code, update the processTelemetryDoc function:
+
 const processTelemetryDoc = (doc) => {
   const timestamp = parseDate(doc.time_ist);
   let parameterName = doc.parameter || doc.subsystem || 'unknown';
   let status = 'UNKNOWN';
-  
+
   if (doc.status) status = String(doc.status).toUpperCase();
   else if (doc.heater_status) status = String(doc.heater_status).toUpperCase();
   else if (doc.state) status = String(doc.state).toUpperCase();
 
+  // 🚨 NEW: Identify measurement type
+  const measurementType = doc.measurement_type || 'temperature'; // default to temperature
+  const unit = doc.unit || (measurementType === 'pressure' ? 'bar' : '°C');
+
   // 🚨 FIXED: Unified value extraction
   let numericValue = null;
-  
-  // First, check for power-specific fields
-  if (doc.voltage_v !== undefined) numericValue = Number(doc.voltage_v);
+
+  // Check based on measurement type first
+  if (measurementType === 'pressure') {
+    if (doc.value !== undefined) numericValue = Number(doc.value);
+    else if (doc.pressure !== undefined) numericValue = Number(doc.pressure);
+  } else if (measurementType === 'temperature') {
+    if (doc.temperature_c !== undefined) numericValue = Number(doc.temperature_c);
+    else if (doc.value !== undefined) numericValue = Number(doc.value);
+  }
+  // Then check for power-specific fields
+  else if (doc.voltage_v !== undefined) numericValue = Number(doc.voltage_v);
   else if (doc.current_a !== undefined) numericValue = Number(doc.current_a);
   else if (doc.power_w !== undefined) numericValue = Number(doc.power_w);
-  // Then check for temperature fields
-  else if (doc.temperature_c !== undefined) numericValue = Number(doc.temperature_c);
+  // Default fallback
   else if (doc.value !== undefined) numericValue = Number(doc.value);
 
   // 🚨 FIXED: Unified thresholds
@@ -389,28 +257,28 @@ const processTelemetryDoc = (doc) => {
   else if (doc.max_limit !== undefined) maxThreshold = Number(doc.max_limit);
   else if (doc.max_threshold_val !== undefined) maxThreshold = Number(doc.max_threshold_val);
 
-  // 🚨 CRITICAL FIX: Include DL temperature in the response
   return {
     _id: doc._id.toString(),
     parameter: parameterName,
     subsystem: doc.subsystem || null,
-    temperature_c: numericValue,  // Regular temperature
-    value: numericValue,          // Legacy
-    yValue: numericValue,         // Unified for charts
-    
+    measurement_type: measurementType, // 🚨 NEW: Add measurement type
+    unit: unit, // 🚨 NEW: Add unit
+    value: numericValue,
+    yValue: numericValue, // Unified for charts
+
     // 🚨 CRITICAL: Add DL temperature field
     dl_temperature_c: doc.dl_temperature_c !== undefined ? Number(doc.dl_temperature_c) : null,
-    
+
     // 🚨 Also include other DL-related fields if they exist
     dl_parameter: doc.dl_parameter || null,
     dl_time_ist: doc.dl_time_ist || null,
     deviation_c: doc.deviation_c !== undefined ? Number(doc.deviation_c) : null,
-    
+
     // Power-specific fields
     voltage_v: doc.voltage_v !== undefined ? Number(doc.voltage_v) : null,
     current_a: doc.current_a !== undefined ? Number(doc.current_a) : null,
     power_w: doc.power_w !== undefined ? Number(doc.power_w) : null,
-    
+
     min_threshold: minThreshold,
     max_threshold: maxThreshold,
     timestamp: timestamp.getTime(),
@@ -421,13 +289,6 @@ const processTelemetryDoc = (doc) => {
     sensor: doc.sensor || null,
     name: doc.name || null,
     time_ist: doc.time_ist,
-    // 🚨 NEW: Include original fields for debugging
-    original_doc: {
-      has_dl_temp: doc.dl_temperature_c !== undefined,
-      has_regular_temp: doc.temperature_c !== undefined,
-      parameter: doc.parameter,
-      subsystem: doc.subsystem
-    }
   };
 };
 
@@ -459,12 +320,12 @@ app.get('/api/telemetry/live', async (req, res) => {
   // Set SSE headers with proper CORS
   const origin = req.headers.origin;
 
-res.writeHead(200, {
-  'Content-Type': 'text/event-stream',
-  'Cache-Control': 'no-cache, no-transform',
-  'Connection': 'keep-alive',
-  'X-Accel-Buffering': 'no'
-});
+  res.writeHead(200, {
+    'Content-Type': 'text/event-stream',
+    'Cache-Control': 'no-cache, no-transform',
+    'Connection': 'keep-alive',
+    'X-Accel-Buffering': 'no'
+  });
 
   // Add connection to tracking
   const connectionId = `${dbName}/${collection}/${Date.now()}`;
@@ -742,13 +603,13 @@ app.get('/api/telemetry/live-all', async (req, res) => {
 app.get('/api/databases', async (req, res) => {
   try {
     if (!mongoClient) {
-  return res.status(503).json({
-    success: false,
-    error: 'MongoDB not ready'
-  });
-}
+      return res.status(503).json({
+        success: false,
+        error: 'MongoDB not ready'
+      });
+    }
 
-const adminDb = mongoClient.db().admin();
+    const adminDb = mongoClient.db().admin();
 
     const databases = await adminDb.listDatabases();
     const userDatabases = databases.databases
@@ -798,27 +659,35 @@ app.get('/api/collections', async (req, res) => {
 
 app.get('/api/telemetry', async (req, res) => {
   try {
-    const { dbName, collection, limit = 1000 } = req.query;
+    const { dbName, collection, limit } = req.query;
+
     if (!dbName || !collection) {
       return res.status(400).json({
         success: false,
         error: 'Database name and collection are required'
       });
     }
+
     const db = mongoClient.db(dbName);
     const coll = db.collection(collection);
-    const data = await coll.find({})
-      .sort({ time_ist: -1 })
-      .limit(parseInt(limit))
-      .toArray();
-    const processedData = data
-      .map(processTelemetryDoc)  // 🚨 FIXED: Use unified processor
-      .reverse();
+
+    let cursor = coll.find({}).sort({ time_ist: 1 }); // oldest → newest
+
+    // 🔥 If limit exists and > 0 → apply it (UI mode)
+    if (limit && parseInt(limit) > 0) {
+      cursor = cursor.limit(parseInt(limit));
+    }
+
+    const data = await cursor.toArray();
+
+    const processedData = data.map(processTelemetryDoc);
+
     res.json({
       success: true,
       data: processedData,
       count: processedData.length
     });
+
   } catch (error) {
     console.error('Error fetching telemetry data:', error);
     res.status(500).json({
@@ -883,11 +752,215 @@ app.get('/api/health', (req, res) => {
     }
   });
 });
+// Add this to your backend routes
 
-// ======================
-// Keep MongoDB Connection Alive
-// ======================
+// Get parameter metadata including measurement types
+app.get('/api/parameters/metadata', async (req, res) => {
+  try {
+    const { dbName, collection } = req.query;
 
+    if (!dbName || !collection) {
+      return res.status(400).json({
+        success: false,
+        error: 'Database name and collection are required'
+      });
+    }
+
+    const db = mongoClient.db(dbName);
+    const coll = db.collection(collection);
+
+    // Get distinct parameters with their metadata
+    const pipeline = [
+      {
+        $group: {
+          _id: "$parameter",
+          measurement_types: { $addToSet: "$measurement_type" },
+          units: { $addToSet: "$unit" },
+          count: { $sum: 1 },
+          latest_timestamp: { $max: "$time_ist" },
+          min_value: { $min: "$value" },
+          max_value: { $max: "$value" }
+        }
+      },
+      {
+        $project: {
+          parameter: "$_id",
+          measurement_types: 1,
+          units: 1,
+          count: 1,
+          latest_timestamp: 1,
+          min_value: 1,
+          max_value: 1,
+          _id: 0
+        }
+      },
+      { $sort: { parameter: 1 } }
+    ];
+
+    const parameters = await coll.aggregate(pipeline).toArray();
+
+    res.json({
+      success: true,
+      parameters: parameters.map(p => ({
+        ...p,
+        // Determine if this is a pressure parameter
+        is_pressure: p.measurement_types.includes('pressure') ||
+          p.units.some(u => u && u.toLowerCase().includes('bar')) ||
+          p.parameter.toLowerCase().includes('pressure'),
+        // Determine if this is a temperature parameter
+        is_temperature: p.measurement_types.includes('temperature') ||
+          p.units.some(u => u && u.toLowerCase().includes('c')) ||
+          p.parameter.toLowerCase().includes('temp')
+      }))
+    });
+
+  } catch (error) {
+    console.error('Error fetching parameter metadata:', error);
+    res.status(500).json({
+      success: false,
+      error: 'Failed to fetch parameter metadata',
+      message: error.message
+    });
+  }
+});
+
+// Endpoint specifically for pressure parameters
+// In your backend server.js, add these routes:
+
+// Get latest pressure reading
+// In backend, ensure this endpoint exists:
+app.get('/api/telemetry/pressure/latest', async (req, res) => {
+  try {
+    const { dbName, collection, parameter = "Tank pressure" } = req.query;
+
+    if (!dbName || !collection) {
+      return res.status(400).json({
+        success: false,
+        error: 'Database name and collection are required'
+      });
+    }
+
+    const db = mongoClient.db(dbName);
+    const coll = db.collection(collection);
+
+    // Get latest tank pressure data
+    const latest = await coll.findOne(
+      {
+        $or: [
+          { parameter: "Tank pressure" },
+          { parameter: "tank pressure" },
+          { parameter: /tank.*pressure/i }
+        ]
+      },
+      { sort: { time_ist: -1 } }
+    );
+
+    if (latest) {
+      const processed = processTelemetryDoc(latest);
+      res.json({
+        success: true,
+        data: processed
+      });
+    } else {
+      // If no tank pressure found, get any pressure data
+      const anyPressure = await coll.findOne(
+        {
+          $or: [
+            { measurement_type: 'pressure' },
+            { unit: { $regex: /bar/i } },
+            { parameter: { $regex: /pressure/i } }
+          ]
+        },
+        { sort: { time_ist: -1 } }
+      );
+
+      if (anyPressure) {
+        const processed = processTelemetryDoc(anyPressure);
+        res.json({
+          success: true,
+          data: processed
+        });
+      } else {
+        res.json({
+          success: true,
+          data: { value: 0 }, // Default value
+          message: 'No pressure data found'
+        });
+      }
+    }
+  } catch (error) {
+    console.error('Error fetching pressure:', error);
+    res.status(500).json({
+      success: false,
+      error: error.message
+    });
+  }
+});
+
+// Get pressure parameters metadata
+app.get('/api/parameters/metadata', async (req, res) => {
+  try {
+    const { dbName, collection } = req.query;
+
+    if (!dbName || !collection) {
+      return res.status(400).json({
+        success: false,
+        error: 'Database name and collection are required'
+      });
+    }
+
+    const db = mongoClient.db(dbName);
+    const coll = db.collection(collection);
+
+    const pipeline = [
+      {
+        $group: {
+          _id: "$parameter",
+          measurement_types: { $addToSet: "$measurement_type" },
+          units: { $addToSet: "$unit" },
+          count: { $sum: 1 }
+        }
+      },
+      {
+        $project: {
+          parameter: "$_id",
+          measurement_types: 1,
+          units: 1,
+          count: 1,
+          _id: 0
+        }
+      },
+      { $sort: { parameter: 1 } }
+    ];
+
+    const parameters = await coll.aggregate(pipeline).toArray();
+
+    res.json({
+      success: true,
+      parameters: parameters.map(p => ({
+        ...p,
+        // Determine if this is a pressure parameter
+        is_pressure:
+          p.measurement_types.includes('pressure') ||
+          p.units.some(u => u && u.toLowerCase().includes('bar')) ||
+          p.parameter.toLowerCase().includes('pressure'),
+        // Determine if this is a temperature parameter
+        is_temperature:
+          p.measurement_types.includes('temperature') ||
+          p.units.some(u => u && u.toLowerCase().includes('c')) ||
+          p.parameter.toLowerCase().includes('temp')
+      }))
+    });
+
+  } catch (error) {
+    console.error('Error fetching parameter metadata:', error);
+    res.status(500).json({
+      success: false,
+      error: 'Failed to fetch parameter metadata',
+      message: error.message
+    });
+  }
+});
 
 // ======================
 // Start Server

@@ -257,8 +257,6 @@ const CompareChart = ({
               stroke={colors.plots.primary}
               fill={`${colors.plots.primary}20`}
               strokeWidth={2}
-              dot={{ r: 3, stroke: '#fff', strokeWidth: 1 }}
-              activeDot={{ r: 6, stroke: '#fff', strokeWidth: 2 }}
               connectNulls
               isAnimationActive={false}
               name="Regular Temperature"
@@ -271,27 +269,11 @@ const CompareChart = ({
               stroke="#8B5CF6"
               fill="#8B5CF620"
               strokeWidth={2}
-              dot={{ r: 3, stroke: '#fff', strokeWidth: 1 }}
-              activeDot={{ r: 6, stroke: '#fff', strokeWidth: 2 }}
               connectNulls
               isAnimationActive={false}
               name="DL Temperature"
             />
-            
-            {/* Deviation Line */}
-            {sorted.some(d => d[`${group.id}_deviation_raw`] != null) && (
-              <Area
-                type="monotone"
-                dataKey={`${group.id}_deviation_raw`}
-                stroke="#EF4444"
-                fill="#EF444410"
-                strokeWidth={1.5}
-                dot={false}
-                connectNulls
-                isAnimationActive={false}
-                name="Deviation"
-              />
-            )}
+
           </AreaChart>
         </ResponsiveContainer>
       </div>
